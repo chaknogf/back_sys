@@ -96,7 +96,7 @@ def actualizar_mi_perfil(
 
 
 @router.post("/recuperar/solicitar")
-@limiter.limit("5/minute")
+@limiter.limit("30/minute")
 def solicitar_restablecer(
     request: Request,
     data: SolicitarRecuperacion,

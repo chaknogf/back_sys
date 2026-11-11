@@ -45,7 +45,7 @@ def buscar_diagnosticos(
 
 
 @router.post("/consultar", response_model=Cie10ChatResponse)
-@limiter.limit("5/minute")
+@limiter.limit("20/minute")
 def consultar_cie10(
     request: Request,
     body: Cie10ChatRequest,

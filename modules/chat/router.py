@@ -22,7 +22,7 @@ router = APIRouter(prefix="/chat", tags=["Chat Inteligente"])
 
 
 @router.post("/consulta", response_model=ChatResponse)
-@limiter.limit("10/minute")
+@limiter.limit("20/minute")
 def consulta_chat(
     request: Request,
     body: ChatRequest,

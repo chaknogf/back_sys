@@ -27,3 +27,9 @@ stdout
 stdout.log
 stderr
 stderr.log
+
+# Database dumps and local backups (never commit patient data)
+backups/
+*.dump
+*.bak
+*.bak.*

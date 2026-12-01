@@ -36,6 +36,8 @@ def test_sensitive_routes_require_authentication():
         ("get", "/paises/"),
         ("get", "/paises/select"),
         ("get", "/paises/{codigo}"),
+        # QR de cajas: token opaco, sin login y con página propia.
+        ("get", "/archivo-cajas/publico/{token_publico}"),
     }
     unauthenticated = {
         (method, path)

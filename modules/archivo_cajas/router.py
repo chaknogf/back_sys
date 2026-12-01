@@ -41,6 +41,7 @@ def ver_publico(token_publico: str, db: Session = Depends(get_db)):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>{titulo} · CajaQR</title>
 <style>
   * {{ box-sizing: border-box; }}
@@ -60,11 +61,11 @@ def ver_publico(token_publico: str, db: Session = Depends(get_db)):
 </head>
 <body>
 <main>
-  <p class="kicker">CajaQR · contenido actual</p>
+  <p class="kicker">Documento de consulta</p>
   <h1>{titulo}</h1>
   <p class="code">{codigo}</p>
   <div class="content">{contenido}</div>
-  <footer>Actualizado el {actualizado}</footer>
+  <footer>Solo lectura · actualizado el {actualizado}</footer>
 </main>
 </body>
 </html>"""

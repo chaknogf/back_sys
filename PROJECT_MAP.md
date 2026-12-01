@@ -419,10 +419,18 @@ back_sys/
 ### 7.4 Middleware Stack
 ```
 1. TrustedHostMiddleware
-2. CORSMiddleware (origins from .env)
+2. CORSMiddleware (CORS_ORIGINS + regex local/privado en dev)
 3. SlowAPIMiddleware (rate limiting)
 4. AuditClientIPMiddleware (logging IP)
 ```
+
+CORS: en `ENVIRONMENT != production` se acepta cualquier origen `http`
+(los dev servers de Angular no usan TLS), además de cualquier `https` sobre
+`localhost`, `127.0.0.1` o IP privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
+en cualquier puerto. Esto cubre el dev server cuando toma un puerto libre
+(p. ej. `http://localhost:62555`) o cuando corre sobre una IP de LAN que no
+está en rango privado (`http://192.88.1.117:4200`, probado desde el celular).
+En producción solo se permiten los orígenes exactos de `CORS_ORIGINS`.
 
 ### 7.5 Background Tasks
 - `BackgroundTasks` para envío de email de bienvenida al crear usuario

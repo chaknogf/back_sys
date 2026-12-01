@@ -18,7 +18,7 @@ from .schemas import (
     PacienteCreate, PacienteOut, PacienteUpdate, PacienteContacto,
     PacienteListResponse
 )
-from .service import buscar_pacientes, buscar_neonatales, buscar_personal_hospital, buscar_pacientes_con_consultas_recientes, buscar_pacientes_sin_consultas_recientes, obtener_paciente, crear_paciente, agregar_evento, normalizar_metadatos, obtener_ultimos_pacientes
+from .service import buscar_pacientes, buscar_neonatales, buscar_personal_hospital, buscar_pacientes_con_consultas_recientes, buscar_pacientes_sin_consultas_recientes, obtener_paciente, crear_paciente, agregar_evento, normalizar_metadatos, obtener_ultimos_pacientes, es_estudiante_publico_en_datos_extra, validar_estudiante_publico
 from modules.defunciones.service import actualizar_estado_por_paciente
 
 
@@ -194,6 +194,17 @@ def gestionar_paciente(
             datos_update.pop("expediente", None)
 
         datos_update.pop("metadatos", None)
+
+        fecha_nacimiento = datos_update.get("fecha_nacimiento", paciente.fecha_nacimiento)
+        datos_extra = datos_update.get("datos_extra")
+        if datos_extra is not None and paciente.datos_extra:
+            datos_extra = {**paciente.datos_extra, **datos_extra}
+        elif datos_extra is None:
+            datos_extra = paciente.datos_extra
+        validar_estudiante_publico(
+            fecha_nacimiento,
+            es_estudiante_publico_en_datos_extra(datos_extra),
+        )
 
         cambio_a_fallecido = (
             "estado" in datos_update

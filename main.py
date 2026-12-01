@@ -14,7 +14,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
 from core.config import REDIS_URL, ENVIRONMENT
-from core.database import engine
+from core.database import engine, verificar_conexion
 from core.exceptions import register_exception_handlers
 from core.limiter import limiter
 from fastapi_cache import FastAPICache
@@ -27,6 +27,17 @@ logger = logging.getLogger("main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        verificar_conexion()
+        logger.info("Conexión a PostgreSQL verificada")
+    except Exception as e:
+        if ENVIRONMENT == "production":
+            logger.error("No se pudo conectar a PostgreSQL al arrancar: %s", e)
+            raise
+        logger.warning(
+            "PostgreSQL no disponible al arrancar (dev/tests): %s", e
+        )
+
     if REDIS_URL:
         try:
             from fastapi_cache.backends.redis import RedisBackend
@@ -100,6 +111,7 @@ from modules.especialidades.router import router as especialidades_router
 from modules.quirofano.router import router as quirofano_router
 from modules.variables.router import router as variables_router
 from modules.insumos.router import router as insumos_router
+from modules.archivo_cajas.router import router as archivo_cajas_router
 
 from core.security import write_guard as _write_guard
 
@@ -154,11 +166,29 @@ def health():
 
 # CORS: orígenes específicos desde .env (separados por coma)
 origins_str = os.getenv("CORS_ORIGINS", "http://localhost:4200,http://localhost:3000")
-ALLOWED_ORIGINS = [o.strip() for o in origins_str.split(",") if o.strip()]
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in origins_str.split(",") if o.strip()]
+
+# En desarrollo el dev server de Angular (qr_data/hospital3) puede tomar
+# cualquier puerto libre (p. ej. http://localhost:62555), correr sobre una IP de
+# LAN que no está en rangos privados (p. ej. 192.88.1.117) y además se prueba
+# desde el celular al escanear un QR. Aceptamos cualquier origen `http` (los dev
+# servers no usan TLS) y cualquier host local/privado; en producción solo valen
+# los orígenes explícitos de CORS_ORIGINS.
+CORS_ORIGIN_REGEX = None
+if ENVIRONMENT != "production":
+    CORS_ORIGIN_REGEX = (
+        r"^(http://[^/]+(:\d{1,5})?|https?://("
+        r"localhost|127\.0\.0\.1|\[::1\]|"
+        r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+        r"192\.168\.\d{1,3}\.\d{1,3}|"
+        r"172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+        r")(:\d{1,5})?)$"
+    )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -209,6 +239,7 @@ app.include_router(especialidades_router)
 app.include_router(quirofano_router)
 app.include_router(variables_router)
 app.include_router(insumos_router)
+app.include_router(archivo_cajas_router)
 
 
 @app.get("/", include_in_schema=False)

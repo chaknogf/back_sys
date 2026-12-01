@@ -60,13 +60,15 @@ if POSTGRES_RO_USER and POSTGRES_RO_PASSWORD:
         },
     )
 
-try:
+def verificar_conexion() -> None:
+    """Comprueba la conexión a PostgreSQL durante el arranque de la app.
+
+    No se ejecuta al importar el módulo: así la recolección de pruebas y los
+    procesos auxiliares pueden importar el paquete sin una base disponible.
+    Lanza la excepción de conexión para que el llamador decida cómo tratarla.
+    """
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
-    print("Conexión a PostgreSQL exitosa")
-except Exception as e:
-    print(f"Error conectando a PostgreSQL: {e}")
-    raise
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

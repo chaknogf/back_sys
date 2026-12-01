@@ -21,6 +21,45 @@ def quitar_tildes(texto: str) -> str:
     ).lower()
 
 
+def calcular_edad_en_fecha(fecha_nacimiento: date, fecha_referencia: date | None = None) -> int:
+    """Edad cumplida en `fecha_referencia` (hoy por omisión)."""
+    fecha_referencia = fecha_referencia or date.today()
+    return fecha_referencia.year - fecha_nacimiento.year - (
+        (fecha_referencia.month, fecha_referencia.day) < (fecha_nacimiento.month, fecha_nacimiento.day)
+    )
+
+
+def es_estudiante_publico_en_datos_extra(datos_extra: dict | None) -> bool:
+    """Interpreta la bandera socioeconómica con los alias históricos aceptados."""
+    socio = (datos_extra or {}).get("socioeconomicos") or {}
+    valor = socio.get("estudiante_publico")
+    return valor is True or str(valor).strip().upper() in ("S", "SI", "SÍ", "1", "TRUE")
+
+
+def estudiante_publico_permitido(
+    fecha_nacimiento: date | None,
+    fecha_referencia: date | None = None,
+) -> bool:
+    """La bandera de estudiante público solo aplica hasta los 16 años cumplidos."""
+    if not fecha_nacimiento:
+        return False
+    return calcular_edad_en_fecha(fecha_nacimiento, fecha_referencia) <= 16
+
+
+def validar_estudiante_publico(
+    fecha_nacimiento: date | None,
+    marcado: bool,
+    fecha_referencia: date | None = None,
+) -> None:
+    if marcado and fecha_nacimiento and not estudiante_publico_permitido(
+        fecha_nacimiento, fecha_referencia
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No se puede registrar como estudiante público a un paciente mayor de 16 años",
+        )
+
+
 def agregar_evento(paciente, usuario, accion, expediente_duplicado: bool | None = None, detalle: str = ""):
     """Añade una entrada UTC a los metadatos de auditoría del paciente."""
     evento = {
@@ -319,6 +358,11 @@ def crear_paciente(db: Session, paciente_in: PacienteCreate, auto_expediente: bo
     for field in ("cui", "expediente", "pasaporte"):
         if not data.get(field) or str(data.get(field)).strip() == "":
             data[field] = None
+
+    validar_estudiante_publico(
+        data.get("fecha_nacimiento"),
+        es_estudiante_publico_en_datos_extra(data.get("datos_extra")),
+    )
 
     nombre_dict = paciente_in.nombre.model_dump()
     for campo in ["primer_nombre", "segundo_nombre", "otro_nombre",

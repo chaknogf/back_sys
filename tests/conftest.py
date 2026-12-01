@@ -1,6 +1,13 @@
 import os
 
 os.environ.setdefault("RATELIMIT_ENABLED", "false")
+# Permite recolectar y ejecutar pruebas sin un .env real. Las pruebas que
+# dependen de PostgreSQL siguen necesitando una base disponible.
+os.environ.setdefault("SECRET_KEY", "test-secret-key")
+os.environ.setdefault("POSTGRES_USER", "test")
+os.environ.setdefault("POSTGRES_PASSWORD", "test")
+os.environ.setdefault("MAIL_USERNAME", "test@example.com")
+os.environ.setdefault("MAIL_PASSWORD", "test-password")
 
 import pytest
 from fastapi.testclient import TestClient

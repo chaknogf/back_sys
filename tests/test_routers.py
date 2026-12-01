@@ -721,9 +721,19 @@ class TestCitas:
     def test_update_cita(self, client, auth_headers):
         if not created_ids["citas"]:
             pytest.skip("No cita created")
-        # Asegurar que la fecha sea día hábil (lun-vie)
+        # Días inhabilitados (feriados/asuetos) registrados en el sistema.
+        inhabilitadas = set()
+        try:
+            r = client.get("/citas/dias-inhabiles", headers=auth_headers)
+            if r.status_code == 200 and isinstance(r.json(), list):
+                for item in r.json():
+                    if item.get("activo") and item.get("fecha"):
+                        inhabilitadas.add(item["fecha"])
+        except Exception:
+            pass
+        # Asegurar que la fecha sea día hábil (lun-vie) y no inhabilitada
         fecha = date.today() + timedelta(days=31)
-        while fecha.weekday() >= 5:
+        while fecha.weekday() >= 5 or fecha.isoformat() in inhabilitadas:
             fecha += timedelta(days=1)
         cid = created_ids["citas"][0]
         r = client.put(

@@ -10,7 +10,11 @@ from datetime import datetime, date, time, timedelta
 from core.config import APP_TIMEZONE
 
 from modules.pacientes.models import PacienteModel
-from modules.pacientes.service import quitar_tildes
+from modules.pacientes.service import (
+    quitar_tildes,
+    estudiante_publico_permitido,
+    validar_estudiante_publico,
+)
 from modules.consultas.models import ConsultaModel, ConsultaHistorialModel
 from modules.ciclos.models import CiclosConsulta
 from modules.laboratorios.models import Laboratorios
@@ -287,6 +291,11 @@ def registrar_consulta(datos: RegistroConsultaCreate, db: Session, current_user)
     if not paciente:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
 
+    validar_estudiante_publico(
+        paciente.fecha_nacimiento,
+        bool(datos.indicadores and datos.indicadores.estudiante_publico),
+    )
+
     ahora = datetime.now(APP_TIMEZONE)
     hace_3_horas = ahora - timedelta(hours=3)
     duplicado = db.query(ConsultaModel).filter(
@@ -466,6 +475,14 @@ def actualizar_consulta(consulta_id: int, update_data: ConsultaUpdate, db: Sessi
         indicadores_actuales = consulta.indicadores or {}
         indicadores_nuevos = datos["indicadores"] or {}
         datos["indicadores"] = {**indicadores_actuales, **indicadores_nuevos}
+
+        if datos["indicadores"].get("estudiante_publico"):
+            paciente = db.get(PacienteModel, datos.get("paciente_id", consulta.paciente_id))
+            validar_estudiante_publico(
+                paciente.fecha_nacimiento if paciente else None,
+                True,
+                datos.get("fecha_consulta") or consulta.fecha_consulta,
+            )
 
     if "egreso" in datos:
         if isinstance(datos["egreso"], Egreso):
@@ -713,7 +730,11 @@ def sincronizar_indicadores(db: Session, desde: date, hasta: date, current_user)
                 no_marcados += 1
 
         # 3) estudiante_publico es un concepto aparte: se rellena, no se pisa.
-        if consulta.paciente is not None:
+        #    Tampoco se rellena si el paciente ya tenía más de 16 años en la
+        #    fecha de la consulta (misma regla que la admisión).
+        if consulta.paciente is not None and estudiante_publico_permitido(
+            consulta.paciente.fecha_nacimiento, consulta.fecha_consulta
+        ):
             socio = (consulta.paciente.datos_extra or {}).get("socioeconomicos") or {}
             origen_estudiante = socio.get("estudiante_publico") or consulta.paciente.es_estudiante_publico
             if _normalizar_si_no(origen_estudiante) == "S" and not indicadores.get("estudiante_publico"):

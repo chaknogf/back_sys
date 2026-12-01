@@ -126,6 +126,13 @@ class Neonatales(BaseModel):
             return None
         return hora.strftime('%H:%M:%S')
 
+def validar_fecha_nacimiento_no_futura(v: Optional[date]) -> Optional[date]:
+    """Rechaza fechas de nacimiento posteriores al día actual."""
+    if v is not None and v > date.today():
+        raise ValueError("La fecha de nacimiento no puede ser mayor a la actual")
+    return v
+
+
 # ===================================================================
 # Schema base del paciente
 # ===================================================================
@@ -181,6 +188,11 @@ class PacienteCreate(PacienteBase):
     cui: Optional[int] = None
     expediente: Optional[str] = None
 
+    @field_validator("fecha_nacimiento")
+    @classmethod
+    def fecha_nacimiento_no_futura(cls, v):
+        return validar_fecha_nacimiento_no_futura(v)
+
 
 # ===================================================================
 # Para actualizar (parcial)
@@ -200,6 +212,11 @@ class PacienteUpdate(BaseModel):
     nacionalidad: Optional[str] = None
     lugar_nacimiento: Optional[str] = None
     estado: Optional[str] = None
+
+    @field_validator("fecha_nacimiento")
+    @classmethod
+    def fecha_nacimiento_no_futura(cls, v):
+        return validar_fecha_nacimiento_no_futura(v)
 
 
 # ===================================================================
@@ -436,6 +453,11 @@ class PacienteCreateDerivado(BaseModel):
         description="Lista de recién nacidos (1=simple, 2=gemelar, 3=triple, etc.)"
     )
     estado: Optional[Literal["V", "F", "I"]] = "V"
+
+    @field_validator("fecha_nacimiento")
+    @classmethod
+    def fecha_nacimiento_no_futura(cls, v):
+        return validar_fecha_nacimiento_no_futura(v)
 
     model_config = {
         "extra": "forbid"

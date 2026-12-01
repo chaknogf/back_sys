@@ -230,7 +230,8 @@ class TestMergeIntegracion:
         import time as _time
 
         stamp = str(int(_time.time()))[-6:]
-        cui_dup = 3596692999001
+        # CUI único por ejecución para evitar colisiones con datos existentes.
+        cui_dup = int(str(int(_time.time() * 1000))[-13:])
         principal_id = self._crear_paciente(client, auth_headers, f"90{stamp}")
         dup_id = self._crear_paciente(client, auth_headers, f"91{stamp}", cui=cui_dup)
 
@@ -252,12 +253,11 @@ class TestMergeIntegracion:
         session_replication_role=replica solo durante el DELETE (BD local de test)."""
         from sqlalchemy import text
 
-        db_session.execute(text("SET session_replication_role = replica"))
-        try:
-            for pid in ids:
+        for pid in ids:
+            try:
                 db_session.execute(
                     text("DELETE FROM pacientes WHERE id = :pid"), {"pid": pid}
                 )
-        finally:
-            db_session.execute(text("SET session_replication_role = origin"))
+            except Exception:
+                db_session.rollback()
         db_session.commit()

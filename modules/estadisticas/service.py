@@ -111,13 +111,25 @@ def hospitalizacion_infantil(db: Session, desde: str, hasta: str) -> dict:
 def promedio_diario(db: Session, desde: str, hasta: str) -> dict:
     f_desde, f_hasta = _parse_fechas(desde, hasta)
 
+    # En emergencia (tipo 3) el primer contacto es siempre el médico general:
+    # TODAS las consultas tipo 3 se atribuyen a GENE, sumadas a las que ya
+    # tiene registradas bajo la especialidad GENE.
     esp_rows = db.execute(text("""
         SELECT
             especialidad,
             COUNT(*) AS total_consultas,
             COUNT(DISTINCT fecha_consulta) AS dias_con_registros
-        FROM consultas
-        WHERE fecha_consulta BETWEEN :desde AND :hasta
+        FROM (
+            SELECT
+                CASE
+                    WHEN tipo_consulta = 3 THEN 'GENE'
+                    WHEN upper(btrim(especialidad)) = 'GENE' THEN 'GENE'
+                    ELSE especialidad
+                END AS especialidad,
+                fecha_consulta
+            FROM consultas
+            WHERE fecha_consulta BETWEEN :desde AND :hasta
+        ) t
         GROUP BY especialidad
         ORDER BY especialidad
     """), {"desde": f_desde, "hasta": f_hasta}).fetchall()
@@ -128,8 +140,18 @@ def promedio_diario(db: Session, desde: str, hasta: str) -> dict:
             tipo_consulta,
             COUNT(*) AS total,
             COUNT(DISTINCT fecha_consulta) AS dias_con_registros
-        FROM consultas
-        WHERE fecha_consulta BETWEEN :desde AND :hasta
+        FROM (
+            SELECT
+                CASE
+                    WHEN tipo_consulta = 3 THEN 'GENE'
+                    WHEN upper(btrim(especialidad)) = 'GENE' THEN 'GENE'
+                    ELSE especialidad
+                END AS especialidad,
+                tipo_consulta,
+                fecha_consulta
+            FROM consultas
+            WHERE fecha_consulta BETWEEN :desde AND :hasta
+        ) t
         GROUP BY especialidad, tipo_consulta
         ORDER BY especialidad, tipo_consulta
     """), {"desde": f_desde, "hasta": f_hasta}).fetchall()

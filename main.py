@@ -14,7 +14,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 
 from core.config import REDIS_URL, ENVIRONMENT
-from core.database import engine
+from core.database import engine, verificar_conexion
 from core.exceptions import register_exception_handlers
 from core.limiter import limiter
 from fastapi_cache import FastAPICache
@@ -27,6 +27,17 @@ logger = logging.getLogger("main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        verificar_conexion()
+        logger.info("Conexión a PostgreSQL verificada")
+    except Exception as e:
+        if ENVIRONMENT == "production":
+            logger.error("No se pudo conectar a PostgreSQL al arrancar: %s", e)
+            raise
+        logger.warning(
+            "PostgreSQL no disponible al arrancar (dev/tests): %s", e
+        )
+
     if REDIS_URL:
         try:
             from fastapi_cache.backends.redis import RedisBackend

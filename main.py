@@ -166,11 +166,28 @@ def health():
 
 # CORS: orígenes específicos desde .env (separados por coma)
 origins_str = os.getenv("CORS_ORIGINS", "http://localhost:4200,http://localhost:3000")
-ALLOWED_ORIGINS = [o.strip() for o in origins_str.split(",") if o.strip()]
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in origins_str.split(",") if o.strip()]
+
+# En desarrollo el dev server de Angular (qr_data/hospital3) puede tomar
+# cualquier puerto libre (p. ej. http://localhost:62555) y además se prueba
+# desde el celular en la red local al escanear un QR. Aceptamos cualquier
+# host local/privado con cualquier puerto; en producción solo valen los
+# orígenes explícitos de CORS_ORIGINS.
+CORS_ORIGIN_REGEX = None
+if ENVIRONMENT != "production":
+    CORS_ORIGIN_REGEX = (
+        r"^https?://("
+        r"localhost|127\.0\.0\.1|\[::1\]|"
+        r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+        r"192\.168\.\d{1,3}\.\d{1,3}|"
+        r"172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+        r")(:\d{1,5})?$"
+    )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

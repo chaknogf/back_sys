@@ -14,6 +14,22 @@
 # Variables sobreescribibles: PROJECT_DIR, VENV_DIR, SERVICE_NAME, WORKERS,
 # DB_POOL_SIZE, INSTALL_SYSTEM_DEPS, SKIP_DB_BACKUP, HEALTH_URL.
 
+# El script requiere bash (arrays, pipefail). `sh deploy.sh` puede ser dash, o
+# bash en modo POSIX (este servidor: /bin/sh -> bash), donde `source` busca en
+# PATH y no en el directorio actual. Re-ejecutamos una sola vez con bash normal.
+if [ -z "${BASH_VERSION:-}" ] || shopt -qo posix 2>/dev/null; then
+  if [ -z "${_BACKSYS_REEXEC:-}" ]; then
+    export _BACKSYS_REEXEC=1
+    _script_path="$0"
+    case "$_script_path" in
+      /*) ;;
+      *) _script_path="$PWD/$_script_path" ;;
+    esac
+    exec bash "$_script_path" "$@"
+  fi
+fi
+unset _BACKSYS_REEXEC 2>/dev/null || true
+
 set -euo pipefail
 
 PROJECT_DIR="${PROJECT_DIR:-/opt/back_sys}"
@@ -56,7 +72,8 @@ if [ ! -f .env ]; then
 fi
 set -a
 # shellcheck disable=SC1091
-source .env
+# `. ./.env` (con ruta explícita): `.`/`source` sin barra buscan en PATH.
+. ./.env
 set +a
 : "${REDIS_URL:=redis://127.0.0.1:6379/0}"
 : "${POSTGRES_HOST:=localhost}"

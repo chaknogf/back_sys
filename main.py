@@ -112,6 +112,7 @@ from modules.quirofano.router import router as quirofano_router
 from modules.variables.router import router as variables_router
 from modules.insumos.router import router as insumos_router
 from modules.archivo_cajas.router import router as archivo_cajas_router
+from modules.std_reportes.router import router as std_reportes_router
 
 from core.security import write_guard as _write_guard
 
@@ -240,6 +241,7 @@ app.include_router(quirofano_router)
 app.include_router(variables_router)
 app.include_router(insumos_router)
 app.include_router(archivo_cajas_router)
+app.include_router(std_reportes_router)
 
 
 @app.get("/", include_in_schema=False)

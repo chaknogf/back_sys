@@ -401,8 +401,12 @@ curl -H "$AUTH" "https://host/fah/estadisticas/nacimientos?desde=2025-01-01&hast
 # Consultas por especialidad, tipo y sexo (agrupa por especialidad, tipo_consulta, sexo)
 curl -H "$AUTH" "https://host/fah/estadisticas/sigsa3/por-especialidad"
 
-# Diagnósticos frecuentes (top 10 por especialidad/tipo/sexo, excluye Z:, O:82:9, O:80:9, O:62:0)
-curl -H "$AUTH" "https://host/fah/estadisticas/sigsa3/dx-frecuentes"
+# Diagnósticos frecuentes (top 10 por especialidad/sexo, excluye Z:, O:82:9, O:80:9, O:62:0;
+# deduplica el mismo dx dentro de una consulta; filas sin consulta_id cuentan individualmente).
+# Sin `tipo_consulta` agrupa el total de la especialidad en el rango ("Todos los tipos");
+# con `tipo_consulta` ese tipo pasa a ser la agrupación y el filtro.
+curl -H "$AUTH" "https://host/fah/estadisticas/sigsa3/dx-frecuentes?desde=2026-11-01&hasta=2026-11-30"
+curl -H "$AUTH" "https://host/fah/estadisticas/sigsa3/dx-frecuentes?desde=2026-11-01&hasta=2026-11-30&tipo_consulta=1&especialidad=Medicina%20Interna"
 ```
 
 ### Dashboard KPIs (`modules/totales/`)

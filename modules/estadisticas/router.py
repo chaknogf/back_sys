@@ -188,5 +188,9 @@ def sigsa3_dx(
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(get_current_user),
 ):
-    """Top diagnósticos más frecuentes por especialidad, tipo_consulta y sexo."""
+    """Top diagnósticos más frecuentes por especialidad y sexo.
+
+    Sin `tipo_consulta` agrupa el total de cada especialidad; con
+    `tipo_consulta` desglosa solo ese tipo.
+    """
     return svc_sigsa3_dx(db, desde, hasta, top, tipo_consulta, especialidad)

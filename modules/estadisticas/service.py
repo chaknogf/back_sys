@@ -615,22 +615,41 @@ def sigsa3_por_especialidad(db: Session, desde: str, hasta: str) -> dict:
 
 
 def sigsa3_dx_frecuentes(db: Session, desde: str, hasta: str, top: int = 10, tipo_consulta: int = None, especialidad: str = None) -> dict:
-    """Top diagnósticos (CIE-10) más frecuentes por especialidad, tipo y sexo.
-    Fuente: sigsa3_registros (normalizado). El dx es el código CIE-10 del catálogo."""
+    """Top diagnósticos (CIE-10) más frecuentes por especialidad y sexo.
+    Fuente: sigsa3_registros (normalizado). El dx es el código CIE-10 del catálogo.
+
+    Agrupación según el filtro `tipo_consulta`:
+
+    * Sin filtro: una sola agrupación por especialidad ("Todos los tipos"), que
+      suma el total de la especialidad en el rango de fechas.
+    * Con filtro: se conserva el desglose del tipo solicitado, de modo que el
+      filtro actúa como la agrupación principal.
+
+    El conteo deduplica los registros SIGSA-3 que representan el mismo evento
+    clínico: si varias filas comparten `consulta_id` y `codigo_cie_10_id`, se
+    cuentan una sola vez. Las filas sin `consulta_id` (registros aún no
+    asociados) se cuentan individualmente para no subestimar."""
     f_desde, f_hasta = _parse_fechas(desde, hasta)
 
     if top is None or top <= 0:
         top = 10
 
     rows = db.execute(text("""
-        WITH base AS (
+        WITH filtrado AS (
             SELECT
+                r.id,
+                r.consulta_id,
+                r.codigo_cie_10_id,
                 COALESCE(e.nombre, '—') AS especialidad,
-                COALESCE(tc.nombre, '—') AS tipo_consulta,
+                -- Sin filtro de tipo se agrupa el total de la especialidad;
+                -- con filtro se conserva el desglose de ese tipo.
+                CASE
+                    WHEN :tc IS NULL THEN 'Todos los tipos'
+                    ELSE COALESCE(tc.nombre, '—')
+                END AS tipo_consulta,
                 p.sexo AS sexo,
                 c.codigo AS dx,
-                c.descripcion AS dx_desc,
-                COUNT(*) AS total
+                c.descripcion AS dx_desc
             FROM sigsa3_registros r
             LEFT JOIN especialidades e ON e.id = r.especialidad_id
             LEFT JOIN tipos_consulta_sigsa3 tc ON tc.id = r.tipo_consulta_id
@@ -648,7 +667,21 @@ def sigsa3_dx_frecuentes(db: Session, desde: str, hasta: str, top: int = 10, tip
               AND c.codigo NOT LIKE 'O62%'
               AND (:tc IS NULL OR r.tipo_consulta_id = :tc)
               AND (:esp IS NULL OR e.nombre = :esp)
-            GROUP BY e.nombre, tc.nombre, p.sexo, c.codigo, c.descripcion
+        ),
+        base AS (
+            SELECT
+                especialidad,
+                tipo_consulta,
+                sexo,
+                dx,
+                dx_desc,
+                COUNT(DISTINCT CASE
+                    WHEN consulta_id IS NOT NULL
+                        THEN 'c:' || consulta_id::text || ':' || codigo_cie_10_id::text
+                    ELSE 'r:' || id::text
+                END) AS total
+            FROM filtrado
+            GROUP BY especialidad, tipo_consulta, sexo, dx, dx_desc
         ),
         combinado AS (
             SELECT

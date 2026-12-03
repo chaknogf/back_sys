@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status, BackgroundTasks, Query
 from sqlalchemy.orm import Session
 from typing import Optional
+from urllib.parse import urlencode
 
 from core.database import get_db
 from core.limiter import limiter
@@ -115,7 +116,8 @@ def solicitar_restablecer(
     )
     if usuario:
         token = create_password_reset_token(usuario.email)
-        link = f"{APP_BASE_URL}/resetpass?token={token}&email={usuario.email}"
+        query = urlencode({"token": token, "email": usuario.email})
+        link = f"{APP_BASE_URL}/resetpass?{query}"
         background_tasks.add_task(
             send_reset_password_email, usuario.email, usuario.nombre, link
         )

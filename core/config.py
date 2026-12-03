@@ -1,9 +1,13 @@
 from datetime import timedelta
 from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
+import logging
 import os
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
+
+logger = logging.getLogger(__name__)
 
 # ── Zona horaria de la aplicación (Guatemala UTC-6) ──
 APP_TIMEZONE = ZoneInfo("America/Guatemala")
@@ -21,15 +25,85 @@ if not SECRET_KEY:
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
 
-# URL pública de la app Angular (raíz donde se sirve la app, ya con el subpath
-# de despliegue, p. ej. https://www.htecpan.com/medicapp). Se usa en los
-# enlaces generados en correos.
-# FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:4200")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://www.htecpan.com/medicapp")
+# URL canónica de producción. Se usa como último recurso para los enlaces de
+# correo: un FRONTEND_URL local (localhost/127.0.0.1) nunca debe llegar al
+# usuario en un correo de recuperación, ni siquiera en desarrollo.
+PRODUCTION_APP_BASE_URL = "https://www.htecpan.com/medicapp"
 
-# Base de los enlaces de la app en correos (sin barra final). Se puede
-# sobreescribir con APP_BASE_URL si el frontend vive en otra ruta.
-APP_BASE_URL = os.getenv("APP_BASE_URL", FRONTEND_URL.rstrip("/"))
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+def _normalize_base_url(value: str | None) -> str:
+    """Quita espacios y barras finales para poder concatenar rutas."""
+    return (value or "").strip().rstrip("/")
+
+
+def is_local_url(url: str | None) -> bool:
+    """True si la URL apunta a loopback/localhost."""
+    candidate = (url or "").strip()
+    if not candidate:
+        return False
+    if "://" not in candidate:
+        candidate = f"//{candidate}"
+    host = (urlparse(candidate).hostname or "").lower()
+    return host in _LOCAL_HOSTS or host.endswith(".localhost")
+
+
+def resolve_app_base_url(
+    *,
+    explicit_app_base_url: str | None = None,
+    frontend_url: str | None = None,
+    environment: str | None = None,
+) -> str:
+    """Resuelve la base de los enlaces enviados por correo.
+
+    Precedencia:
+    1. ``APP_BASE_URL`` explícito (en producción se ignora si es local).
+    2. ``FRONTEND_URL`` si no es una URL local.
+    3. ``PRODUCTION_APP_BASE_URL``.
+
+    ``FRONTEND_URL`` suele apuntar a ``http://localhost:4200`` en desarrollo y
+    se usa para CORS; no debe filtrarse a los enlaces de recuperación.
+    """
+    env = (environment if environment is not None else ENVIRONMENT).strip().lower()
+    explicit = _normalize_base_url(explicit_app_base_url)
+    frontend = _normalize_base_url(frontend_url)
+
+    if explicit:
+        if env == "production" and is_local_url(explicit):
+            logger.warning(
+                "APP_BASE_URL local (%s) ignorada en producción; usando %s",
+                explicit,
+                PRODUCTION_APP_BASE_URL,
+            )
+        else:
+            return explicit
+
+    if frontend and not is_local_url(frontend):
+        return frontend
+
+    if frontend:
+        logger.info(
+            "FRONTEND_URL local (%s) ignorada para enlaces de correo; "
+            "usando %s",
+            frontend,
+            PRODUCTION_APP_BASE_URL,
+        )
+
+    return PRODUCTION_APP_BASE_URL
+
+
+# URL del frontend tal como se configuró (para CORS y otros usos). En
+# desarrollo puede seguir siendo localhost.
+FRONTEND_URL = _normalize_base_url(
+    os.getenv("FRONTEND_URL")
+) or PRODUCTION_APP_BASE_URL
+
+# Base de los enlaces de la app en correos (sin barra final).
+APP_BASE_URL = resolve_app_base_url(
+    explicit_app_base_url=os.getenv("APP_BASE_URL"),
+    frontend_url=FRONTEND_URL,
+)
 
 # ────────────────────────────────
 # CONCURRENCIA Y ESCALABILIDAD

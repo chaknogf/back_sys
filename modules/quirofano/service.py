@@ -484,7 +484,10 @@ def importar_csv_procedimientos(contenido_csv: str, db: Session) -> dict:
 
 def truncar_procedimientos(db: Session) -> dict:
     """Elimina TODOS los procedimientos de quirófano."""
-    db.execute(text("TRUNCATE TABLE procedimiento_quirofano RESTART IDENTITY CASCADE"))
+    # Sin RESTART IDENTITY: PostgreSQL exige ser dueño de la secuencia para
+    # reiniciarla, y el usuario de la aplicación no lo es. El truncado de filas
+    # sí está permitido con el privilegio TRUNCATE.
+    db.execute(text("TRUNCATE TABLE procedimiento_quirofano CASCADE"))
     db.commit()
     return {"truncado": True}
 

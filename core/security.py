@@ -216,11 +216,13 @@ def create_access_token(
 PASSWORD_RESET_EXPIRE_MINUTES = 30
 
 
-def create_password_reset_token(email: str) -> str:
-    """JWT de un solo uso para restablecer contraseña (30 min)."""
+def create_password_reset_token(
+    email: str, *, expires_minutes: int = PASSWORD_RESET_EXPIRE_MINUTES
+) -> str:
+    """JWT de un solo uso para restablecer contraseña (30 min por defecto)."""
     return create_access_token(
         {"sub": email, "purpose": "password_reset"},
-        expires_delta=timedelta(minutes=PASSWORD_RESET_EXPIRE_MINUTES),
+        expires_delta=timedelta(minutes=expires_minutes),
         audience=JWT_AUD_PASSWORD_RESET,
     )
 

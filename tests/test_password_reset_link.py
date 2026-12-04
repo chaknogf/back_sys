@@ -98,6 +98,36 @@ def test_resolver_sin_configuracion_usa_produccion():
     )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://htecpan.com",
+        "https://htecpan.com/",
+        "https://www.htecpan.com",
+        "https://www.htecpan.com/",
+        "https://www.htecpan.com/medicapp/",
+    ],
+)
+@pytest.mark.parametrize("campo", ["explicit_app_base_url", "frontend_url"])
+def test_resolver_agrega_subpath_de_la_app(value, campo):
+    """Una URL del dominio público sin `/medicapp` rompía los enlaces."""
+    kwargs = {"explicit_app_base_url": None, "frontend_url": None}
+    kwargs[campo] = value
+    assert resolve_app_base_url(**kwargs) == PRODUCTION_APP_BASE_URL
+
+
+def test_enlace_de_bienvenida_usa_la_ruta_de_reset():
+    """El alta de usuario debe enviar un enlace directo a definir contraseña."""
+    from modules.users.service import build_password_reset_link
+
+    link = build_password_reset_link("nuevo@example.com", expires_minutes=1440)
+    assert link.startswith(f"{PRODUCTION_APP_BASE_URL}/resetpass?")
+    assert "htecpan.com/" in link
+    params = parse_qs(urlparse(link).query)
+    assert params["email"] == ["nuevo@example.com"]
+    assert params["token"]
+
+
 def test_url_publica_actual_no_es_localhost():
     assert APP_BASE_URL == PRODUCTION_APP_BASE_URL
     assert not is_local_url(APP_BASE_URL)

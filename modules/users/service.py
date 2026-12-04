@@ -1,13 +1,34 @@
 import logging
+from urllib.parse import urlencode
+
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
-from core.security import hash_password, verify_password_reset_token
+from core.config import APP_BASE_URL
+from core.security import (
+    create_password_reset_token,
+    hash_password,
+    verify_password_reset_token,
+)
 from modules.users.models import UserModel
 from modules.users.schemas import UserCreate
 from core.mail import mail_config
 from fastapi_mail import FastMail, MessageSchema, MessageType
 
 logger = logging.getLogger(__name__)
+
+
+def build_password_reset_link(
+    email: str, *, expires_minutes: int | None = None
+) -> str:
+    """Construye el enlace público de restablecimiento con token y correo.
+
+    Centraliza la generación para que la recuperación y el correo de bienvenida
+    usen siempre el mismo `APP_BASE_URL` (con el subpath `/medicapp`).
+    """
+    token_kwargs = {} if expires_minutes is None else {"expires_minutes": expires_minutes}
+    token = create_password_reset_token(email, **token_kwargs)
+    query = urlencode({"token": token, "email": email})
+    return f"{APP_BASE_URL}/resetpass?{query}"
 
 
 def list_users(db: Session, filters: dict, skip: int = 0, limit: int = 50):
@@ -158,6 +179,9 @@ async def send_reset_password_email(email: str, nombre: str, link: str):
 
 async def send_welcome_email(usuario: UserModel):
     try:
+        # La cuenta se crea inactiva y sin contraseña usable, así que el correo
+        # debe llevar directo a definirla (no a la portada del sitio).
+        link = build_password_reset_link(usuario.email, expires_minutes=60 * 24)
         fm = FastMail(mail_config)
         message = MessageSchema(
             subject="¡Bienvenido a MedicalApp!",
@@ -167,9 +191,19 @@ async def send_welcome_email(usuario: UserModel):
             <p>Tu cuenta ha sido creada exitosamente en el Sistema Hospitalario Nacional.</p>
             <hr>
             <p><strong>Usuario:</strong> <code>{usuario.username}</code></p>
-            <br>
-            <p><a href="https://htecpan.com" style="background:#0066cc; color:white; padding:12px 24px; text-decoration:none; border-radius:8px;">Ingresar al Sistema MedicalApp</a></p>
-            <p>Selecciona <strong>"¿Olvidaste tu contraseña?"</strong> para definir tu acceso.</p>
+            <p>Para activar tu acceso, define tu contraseña con el siguiente enlace.
+            Es válido por <strong>24 horas</strong>:</p>
+            <p style="text-align:center;">
+              <a href="{link}"
+                 style="background:#0066cc; color:white; padding:12px 24px;
+                        text-decoration:none; border-radius:8px;">
+                Definir mi contraseña
+              </a>
+            </p>
+            <p style="font-size:12px; color:#777;">
+              Si el botón no funciona, copia y pega en tu navegador:
+              <br><code>{link}</code>
+            </p>
             <br>
             <p>¡Gracias por ser parte del equipo que salva vidas!</p>
             """,

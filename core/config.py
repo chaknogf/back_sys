@@ -31,11 +31,29 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 PRODUCTION_APP_BASE_URL = "https://www.htecpan.com/medicapp"
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+# Dominio público de la app. Cualquier URL base sobre este host debe incluir
+# el subpath de despliegue (`/medicapp`); si llega sin él (p. ej. porque
+# `FRONTEND_URL` se configuró como `https://htecpan.com` para CORS), los
+# enlaces de los correos abren la raíz del sitio y no la ruta de la SPA.
+_PRODUCTION_HOSTS = {"htecpan.com", "www.htecpan.com"}
 
 
 def _normalize_base_url(value: str | None) -> str:
     """Quita espacios y barras finales para poder concatenar rutas."""
     return (value or "").strip().rstrip("/")
+
+
+def _ensure_app_subpath(url: str) -> str:
+    """Normaliza las URLs del dominio público a la base canónica de la app.
+
+    `https://htecpan.com`, `https://www.htecpan.com` y sus variantes con o sin
+    `/medicapp` se resuelven siempre a ``PRODUCTION_APP_BASE_URL`` para que los
+    enlaces de los correos abran la SPA y no la raíz del sitio.
+    """
+    host = (urlparse(url).hostname or "").lower()
+    if host in _PRODUCTION_HOSTS:
+        return PRODUCTION_APP_BASE_URL
+    return url
 
 
 def is_local_url(url: str | None) -> bool:
@@ -77,10 +95,10 @@ def resolve_app_base_url(
                 PRODUCTION_APP_BASE_URL,
             )
         else:
-            return explicit
+            return _ensure_app_subpath(explicit)
 
     if frontend and not is_local_url(frontend):
-        return frontend
+        return _ensure_app_subpath(frontend)
 
     if frontend:
         logger.info(

@@ -366,8 +366,11 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
         GROUP BY servicio_id
     """), {"desde": desde, "hasta": hasta}).mappings().all()
 
-    def _movimientos(row: dict) -> int:
-        return sum(int(row[f"total_{campo}"] or 0) for campo in _MOVIMIENTOS_ESPECIALES)
+    def _movimientos(row: dict) -> dict[str, int]:
+        return {
+            campo: int(row[f"total_{campo}"] or 0)
+            for campo in _MOVIMIENTOS_ESPECIALES
+        }
 
     agg: dict[int, dict] = {}
     for row in rows:
@@ -380,11 +383,20 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
     servicios_stats = []
     global_dco = 0
     global_egresos = 0
-    global_movimientos_especiales = 0
+    global_movimientos_especiales = {campo: 0 for campo in _MOVIMIENTOS_ESPECIALES}
     global_camas = 0
 
     for svc in servicios:
-        data = agg.get(svc.id, {"dco": 0, "egresos": 0, "movimientos_especiales": 0})
+        data = agg.get(
+            svc.id,
+            {
+                "dco": 0,
+                "egresos": 0,
+                "movimientos_especiales": {
+                    campo: 0 for campo in _MOVIMIENTOS_ESPECIALES
+                },
+            },
+        )
         camas_capacidad = svc.camas_censables * dias_en_rango
         dco = data["dco"]
         egresos = data["egresos"]
@@ -404,12 +416,13 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
             "dcd": dcd,
             "dias_estancia": estancia,
             "rotacion": rotacion,
-            "movimientos_especiales": data["movimientos_especiales"],
+            **data["movimientos_especiales"],
         })
 
         global_dco += dco
         global_egresos += egresos
-        global_movimientos_especiales += data["movimientos_especiales"]
+        for campo, valor in data["movimientos_especiales"].items():
+            global_movimientos_especiales[campo] += valor
         global_camas += svc.camas_censables
 
     global_capacidad = global_camas * dias_en_rango
@@ -431,7 +444,7 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
             "dcd": global_dcd,
             "dias_estancia": global_estancia,
             "rotacion": global_rotacion,
-            "movimientos_especiales": global_movimientos_especiales,
+            **global_movimientos_especiales,
         },
     }
 

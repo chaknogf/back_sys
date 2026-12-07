@@ -142,7 +142,7 @@ def test_legacy_csv_sex_rows_are_combined_before_persistence():
     assert row.camas_ocupadas == 8
 
 
-def test_estadisticas_incluye_movimientos_especiales_en_servicio_y_global():
+def test_estadisticas_incluye_cada_movimiento_especial_en_servicio_y_global():
     from modules.encamamiento.models import EncamamientoModel
 
     servicio = SimpleNamespace(id=4, nombre_servicio="MEDICINA", camas_censables=10)
@@ -157,7 +157,14 @@ def test_estadisticas_incluye_movimientos_especiales_en_servicio_y_global():
         "total_referido": 13,
         "total_fallecidos": 17,
     }
-    esperado = 3 + 5 + 7 + 11 + 13 + 17
+    esperados = {
+        "emergencia": 3,
+        "traslado": 5,
+        "contraindicados": 7,
+        "huespedes": 11,
+        "referido": 13,
+        "fallecidos": 17,
+    }
 
     class Query:
         def filter(self, *_args):
@@ -187,5 +194,6 @@ def test_estadisticas_incluye_movimientos_especiales_en_servicio_y_global():
     resultado = estadisticas(date(2026, 9, 1), date(2026, 9, 30), Db())
     validado = CensoEstadisticasResponse.model_validate(resultado)
 
-    assert validado.servicios[0].movimientos_especiales == esperado
-    assert validado.global_.movimientos_especiales == esperado
+    for campo, esperado in esperados.items():
+        assert getattr(validado.servicios[0], campo) == esperado
+        assert getattr(validado.global_, campo) == esperado

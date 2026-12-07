@@ -158,10 +158,12 @@ class EstadisticaServicio(BaseModel):
     dcd: int = Field(description="Días Cama Desocupado: (camas_censables * días) - camas_ocupadas, min 0")
     dias_estancia: float = Field(description="camas_ocupadas / egresos_totales")
     rotacion: float = Field(description="egresos_totales / dcd, 1 decimal")
-    movimientos_especiales: int = Field(
-        default=0,
-        description="Suma de emergencia, traslado, contraindicados, huespedes, referido y fallecidos",
-    )
+    emergencia: int = 0
+    traslado: int = 0
+    contraindicados: int = 0
+    huespedes: int = 0
+    referido: int = 0
+    fallecidos: int = 0
 
 
 class EstadisticaGlobal(BaseModel):
@@ -173,7 +175,12 @@ class EstadisticaGlobal(BaseModel):
     dcd: int
     dias_estancia: float
     rotacion: float
-    movimientos_especiales: int = 0
+    emergencia: int = 0
+    traslado: int = 0
+    contraindicados: int = 0
+    huespedes: int = 0
+    referido: int = 0
+    fallecidos: int = 0
 
 
 class CensoEstadisticasResponse(BaseModel):

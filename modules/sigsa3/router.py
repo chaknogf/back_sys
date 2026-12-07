@@ -65,20 +65,24 @@ def listar(
 def diag_z34(
     desde: date = Query(..., description="Fecha inicio (YYYY-MM-DD)"),
     hasta: date = Query(..., description="Fecha fin (YYYY-MM-DD)"),
+    tipo_consulta: Optional[str] = Query(None, max_length=80, description="Filtrar por tipo de consulta"),
+    sexo: Optional[str] = Query(None, max_length=1, description="Filtrar por sexo (M/F)"),
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(get_current_user),
 ):
-    return dx_z34(db, desde.isoformat(), hasta.isoformat())
+    return dx_z34(db, desde.isoformat(), hasta.isoformat(), tipo_consulta=tipo_consulta, sexo=sexo)
 
 
 @router.get("/dx/z10")
 def diag_z10(
     desde: date = Query(..., description="Fecha inicio (YYYY-MM-DD)"),
     hasta: date = Query(..., description="Fecha fin (YYYY-MM-DD)"),
+    tipo_consulta: Optional[str] = Query(None, max_length=80, description="Filtrar por tipo de consulta"),
+    sexo: Optional[str] = Query(None, max_length=1, description="Filtrar por sexo (M/F)"),
     db: Session = Depends(get_db),
     current_user: UserModel = Depends(get_current_user),
 ):
-    return dx_z10(db, desde.isoformat(), hasta.isoformat())
+    return dx_z10(db, desde.isoformat(), hasta.isoformat(), tipo_consulta=tipo_consulta, sexo=sexo)
 
 
 @router.get("/{registro_id}", response_model=Sigsa3Out)

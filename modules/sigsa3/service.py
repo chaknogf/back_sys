@@ -1598,42 +1598,81 @@ def _normalizar_equal(codigo: str) -> str:
     return "".join(ch for ch in codigo.upper() if ch.isalnum())
 
 
-def dx_por_codigo_cie(db: Session, desde: str, hasta: str, codigos: list[str]) -> dict:
-    """Diagnósticos (Z:34, Z:10, ...) basados en sigsa3_registros (normalizado).
+def _codigo_norm_expr() -> str:
+    return "REGEXP_REPLACE(UPPER(COALESCE(c.codigo, '')), '[^A-Z0-9]', '', 'g')"
 
-    Fuente: sigsa3_registros.codigo_cie_10_id → cie10_catalogo.codigo.
-    Se comparan los códigos ignorando puntuación, de modo que Z:10:4, Z10.4 y Z104
-    del catálogo colapsan a la misma fila normalizada."""
+
+def dx_por_codigo_cie(
+    db: Session,
+    desde: str,
+    hasta: str,
+    codigos: list[str],
+    tipo_consulta: str | None = None,
+    sexo: str | None = None,
+) -> dict:
+    """Diagnósticos por código CIE-10 basados en sigsa3_registros (normalizado).
+
+    Compara códigos ignorando puntuación (Z:10:4, Z10.4, Z104 colapsan). Soporta
+    prefijos con '*' (ej. Z39*). Permite filtrar por tipo_consulta y sexo.
+    """
     f_desde, f_hasta = _parse_fechas(desde, hasta)
 
-    estandares = []
+    exactos: list[str] = []
+    prefijos: list[str] = []
+    display_por_norm: dict[str, str] = {}
     for c in codigos:
-        est = _normalizar_codigo_cie10(c)
-        if est and est not in estandares:
-            estandares.append(est)
-    if not estandares:
+        raw = (c or "").strip().upper()
+        if not raw:
+            continue
+        if raw.endswith("*"):
+            pref = _normalizar_codigo_cie10(raw[:-1])
+            if pref and pref not in prefijos:
+                prefijos.append(pref)
+        else:
+            est = _normalizar_codigo_cie10(c)
+            if est and est not in exactos:
+                exactos.append(est)
+                display_por_norm[_normalizar_equal(est)] = est
+
+    if not exactos and not prefijos:
         raise HTTPException(status_code=400, detail="No se especificaron códigos CIE-10")
 
-    display_por_norm = {_normalizar_equal(nb): nb for nb in estandares}
-
-    placeholders = ", ".join(f":n{i}" for i in range(len(estandares)))
+    norm_expr = _codigo_norm_expr()
+    condiciones = []
     params: dict = {"desde": f_desde, "hasta": f_hasta}
-    for i, e in enumerate(estandares):
-        params[f"n{i}"] = _normalizar_equal(e)
+    for i, e in enumerate(exactos):
+        k = f"n{i}"
+        params[k] = _normalizar_equal(e)
+        condiciones.append(f"{norm_expr} = :{k}")
+    for i, p in enumerate(prefijos):
+        k = f"p{i}"
+        params[k] = f"{p}%"
+        condiciones.append(f"{norm_expr} LIKE :{k}")
+    codigo_where = "(" + " OR ".join(condiciones) + ")"
+
+    filtros_extra = ""
+    if tipo_consulta:
+        params["tipo_consulta"] = tipo_consulta.strip()
+        filtros_extra += " AND tc.nombre = :tipo_consulta"
+    if sexo:
+        params["sexo"] = sexo.strip().upper()[:1]
+        filtros_extra += " AND UPPER(COALESCE(p.sexo, '')) = :sexo"
 
     rows = db.execute(text(f"""
         SELECT
-            COALESCE(tc.nombre, '—') AS tipo_consulta,
-            REGEXP_REPLACE(UPPER(COALESCE(c.codigo, '')), '[^A-Z0-9]', '', 'g') AS norm_code,
+            COALESCE(tc.nombre, '-') AS tipo_consulta,
+            {norm_expr} AS norm_code,
             COUNT(*) AS total,
             COUNT(DISTINCT r.paciente_id) AS pacientes
         FROM sigsa3_registros r
         LEFT JOIN cie10_catalogo c ON c.id = r.codigo_cie_10_id
         LEFT JOIN tipos_consulta_sigsa3 tc ON tc.id = r.tipo_consulta_id
+        LEFT JOIN pacientes p ON p.id = r.paciente_id
         WHERE r.fecha_consulta BETWEEN :desde AND :hasta
           AND c.codigo IS NOT NULL
           AND c.codigo <> ''
-          AND REGEXP_REPLACE(UPPER(c.codigo), '[^A-Z0-9]', '', 'g') IN ({placeholders})
+          AND {codigo_where}
+          {filtros_extra}
         GROUP BY tc.nombre, norm_code
         ORDER BY norm_code, total DESC
     """), params).fetchall()
@@ -1642,10 +1681,13 @@ def dx_por_codigo_cie(db: Session, desde: str, hasta: str, codigos: list[str]) -
         SELECT COUNT(DISTINCT r.paciente_id) AS total
         FROM sigsa3_registros r
         LEFT JOIN cie10_catalogo c ON c.id = r.codigo_cie_10_id
+        LEFT JOIN tipos_consulta_sigsa3 tc ON tc.id = r.tipo_consulta_id
+        LEFT JOIN pacientes p ON p.id = r.paciente_id
         WHERE r.fecha_consulta BETWEEN :desde AND :hasta
           AND c.codigo IS NOT NULL
           AND c.codigo <> ''
-          AND REGEXP_REPLACE(UPPER(c.codigo), '[^A-Z0-9]', '', 'g') IN ({placeholders})
+          AND {codigo_where}
+          {filtros_extra}
     """), params).scalar()
 
     datos = []
@@ -1654,9 +1696,11 @@ def dx_por_codigo_cie(db: Session, desde: str, hasta: str, codigos: list[str]) -
         m = r._mapping
         t = int(m["total"])
         total_general += t
+        norm = str(m["norm_code"])
+        codigo = display_por_norm.get(norm, norm)
         datos.append({
             "tipo_consulta": str(m["tipo_consulta"]),
-            "codigo_cie_10": display_por_norm.get(str(m["norm_code"]), str(m["norm_code"])),
+            "codigo_cie_10": codigo,
             "total": t,
             "pacientes": int(m["pacientes"]),
         })
@@ -1666,6 +1710,8 @@ def dx_por_codigo_cie(db: Session, desde: str, hasta: str, codigos: list[str]) -
         "desde": f_desde,
         "hasta": f_hasta,
         "codigos_filtrados": codigos,
+        "tipo_consulta": tipo_consulta,
+        "sexo": sexo,
         "datos": datos,
         "total_general": total_general,
         "total_pacientes": int(total_pacientes) if total_pacientes else 0,
@@ -1673,12 +1719,114 @@ def dx_por_codigo_cie(db: Session, desde: str, hasta: str, codigos: list[str]) -
     }
 
 
-def dx_z34(db: Session, desde: str, hasta: str) -> dict:
-    return dx_por_codigo_cie(db, desde, hasta, ["Z:34"])
+def dx_z34(
+    db: Session,
+    desde: str,
+    hasta: str,
+    tipo_consulta: str | None = None,
+    sexo: str | None = None,
+) -> dict:
+    """Z34/Z341-Z344/Z762/Z39*/Z014.
+
+    - Z34, Z341-Z344: filtran solo por tipo_consulta (sexo se ignora).
+    - Z762, Z39*, Z014: filtran por tipo_consulta y sexo.
+    """
+    base = dict(desde=desde, hasta=hasta)
+    solo_tipo = dx_por_codigo_cie(
+        db, desde, hasta,
+        ["Z34", "Z341", "Z342", "Z343", "Z344"],
+        tipo_consulta=tipo_consulta,
+        sexo=None,
+    )
+    tipo_y_sexo = dx_por_codigo_cie(
+        db, desde, hasta,
+        ["Z762", "Z39*", "Z014"],
+        tipo_consulta=tipo_consulta,
+        sexo=sexo,
+    )
+    datos = solo_tipo["datos"] + tipo_y_sexo["datos"]
+    # total_pacientes distinto considerando ambas secciones (pueden solapar)
+    f_desde, f_hasta = _parse_fechas(desde, hasta)
+    norm_expr = _codigo_norm_expr()
+    params: dict = {"desde": f_desde, "hasta": f_hasta}
+    conds = []
+    # solo tipo_consulta
+    codes_a = ["Z34", "Z341", "Z342", "Z343", "Z344"]
+    parts_a = []
+    for i, c in enumerate(codes_a):
+        k = f"a{i}"
+        params[k] = _normalizar_codigo_cie10(c)
+        parts_a.append(f"{norm_expr} = :{k}")
+    cond_a = "(" + " OR ".join(parts_a) + ")"
+    extra_a = ""
+    if tipo_consulta:
+        params["tipo_consulta_a"] = tipo_consulta.strip()
+        extra_a = " AND tc.nombre = :tipo_consulta_a"
+    conds.append(f"({cond_a}{extra_a})")
+
+    codes_b = [("Z762", False), ("Z39", True), ("Z014", False)]
+    parts_b = []
+    for i, (c, pref) in enumerate(codes_b):
+        k = f"b{i}"
+        val = _normalizar_codigo_cie10(c)
+        params[k] = f"{val}%" if pref else val
+        parts_b.append(f"{norm_expr} LIKE :{k}" if pref else f"{norm_expr} = :{k}")
+    cond_b = "(" + " OR ".join(parts_b) + ")"
+    extra_b = ""
+    if tipo_consulta:
+        params["tipo_consulta_b"] = tipo_consulta.strip()
+        extra_b += " AND tc.nombre = :tipo_consulta_b"
+    if sexo:
+        params["sexo_b"] = sexo.strip().upper()[:1]
+        extra_b += " AND UPPER(COALESCE(p.sexo, '')) = :sexo_b"
+    conds.append(f"({cond_b}{extra_b})")
+
+    where_union = " OR ".join(conds)
+    total_pacientes = db.execute(text(f"""
+        SELECT COUNT(DISTINCT r.paciente_id) AS total
+        FROM sigsa3_registros r
+        LEFT JOIN cie10_catalogo c ON c.id = r.codigo_cie_10_id
+        LEFT JOIN tipos_consulta_sigsa3 tc ON tc.id = r.tipo_consulta_id
+        LEFT JOIN pacientes p ON p.id = r.paciente_id
+        WHERE r.fecha_consulta BETWEEN :desde AND :hasta
+          AND c.codigo IS NOT NULL
+          AND c.codigo <> ''
+          AND ({where_union})
+    """), params).scalar()
+
+    return {
+        "titulo": "Diagnósticos por Código CIE-10 (Z)",
+        "desde": solo_tipo["desde"],
+        "hasta": solo_tipo["hasta"],
+        "codigos_filtrados": solo_tipo["codigos_filtrados"] + tipo_y_sexo["codigos_filtrados"],
+        "tipo_consulta": tipo_consulta,
+        "sexo": sexo,
+        "datos": datos,
+        "total_general": solo_tipo["total_general"] + tipo_y_sexo["total_general"],
+        "total_pacientes": int(total_pacientes) if total_pacientes else 0,
+        "generado_en": datetime.now(APP_TIMEZONE).isoformat(),
+        "secciones": {
+            "solo_tipo_consulta": solo_tipo,
+            "tipo_consulta_y_sexo": tipo_y_sexo,
+        },
+    }
 
 
-def dx_z10(db: Session, desde: str, hasta: str) -> dict:
-    return dx_por_codigo_cie(db, desde, hasta, ["Z:10:4", "Z:10:5", "Z:10:6"])
+def dx_z10(
+    db: Session,
+    desde: str,
+    hasta: str,
+    tipo_consulta: str | None = None,
+    sexo: str | None = None,
+) -> dict:
+    return dx_por_codigo_cie(
+        db,
+        desde,
+        hasta,
+        ["Z10.4", "Z10.5", "Z10.6"],
+        tipo_consulta=tipo_consulta,
+        sexo=sexo,
+    )
 
 
 

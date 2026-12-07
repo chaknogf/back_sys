@@ -1,8 +1,18 @@
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
-from modules.censo_camas.schemas import CensoCamasCreate, CensoCamasOut
-from modules.censo_camas.service import _RAW_FIELDS, _build_model, _to_out, importar_csv
+from modules.censo_camas.schemas import (
+    CensoCamasCreate,
+    CensoCamasOut,
+    CensoEstadisticasResponse,
+)
+from modules.censo_camas.service import (
+    _RAW_FIELDS,
+    _build_model,
+    _to_out,
+    estadisticas,
+    importar_csv,
+)
 
 
 def test_create_defaults_raw_counts_for_each_sex():
@@ -130,3 +140,52 @@ def test_legacy_csv_sex_rows_are_combined_before_persistence():
     assert row.ocupados == 7
     assert row.egresos_totales == 2
     assert row.camas_ocupadas == 8
+
+
+def test_estadisticas_incluye_movimientos_especiales_en_servicio_y_global():
+    from modules.encamamiento.models import EncamamientoModel
+
+    servicio = SimpleNamespace(id=4, nombre_servicio="MEDICINA", camas_censables=10)
+    fila = {
+        "servicio_id": 4,
+        "total_dco": 8,
+        "total_egresos": 4,
+        "total_emergencia": 3,
+        "total_traslado": 5,
+        "total_contraindicados": 7,
+        "total_huespedes": 11,
+        "total_referido": 13,
+        "total_fallecidos": 17,
+    }
+    esperado = 3 + 5 + 7 + 11 + 13 + 17
+
+    class Query:
+        def filter(self, *_args):
+            return self
+
+        def order_by(self, *_args):
+            return self
+
+        def all(self):
+            return [servicio]
+
+    class Resultado:
+        def mappings(self):
+            return self
+
+        def all(self):
+            return [fila]
+
+    class Db:
+        def query(self, model):
+            assert model is EncamamientoModel
+            return Query()
+
+        def execute(self, _stmt, _params):
+            return Resultado()
+
+    resultado = estadisticas(date(2026, 9, 1), date(2026, 9, 30), Db())
+    validado = CensoEstadisticasResponse.model_validate(resultado)
+
+    assert validado.servicios[0].movimientos_especiales == esperado
+    assert validado.global_.movimientos_especiales == esperado

@@ -21,6 +21,9 @@ _RAW_FIELDS = (
     "ocupados", "egresos", "fallecidos", "referido", "traslado",
     "contraindicados", "otro_ingresos", "ingresos", "huespedes", "emergencia",
 )
+_MOVIMIENTOS_ESPECIALES = (
+    "emergencia", "traslado", "contraindicados", "huespedes", "referido", "fallecidos",
+)
 
 
 def _calc_egresos_totales(egresos: int, fallecidos: int, referido: int, traslado: int, contraindicados: int) -> int:
@@ -351,26 +354,37 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
     rows = db.execute(text("""
         SELECT servicio_id,
                SUM(camas_ocupadas) AS total_dco,
-               SUM(egresos_totales) AS total_egresos
+               SUM(egresos_totales) AS total_egresos,
+               SUM(emergencia) AS total_emergencia,
+               SUM(traslado) AS total_traslado,
+               SUM(contraindicados) AS total_contraindicados,
+               SUM(huespedes) AS total_huespedes,
+               SUM(referido) AS total_referido,
+               SUM(fallecidos) AS total_fallecidos
         FROM censo_camas
         WHERE fecha >= :desde AND fecha <= :hasta
         GROUP BY servicio_id
     """), {"desde": desde, "hasta": hasta}).mappings().all()
+
+    def _movimientos(row: dict) -> int:
+        return sum(int(row[f"total_{campo}"] or 0) for campo in _MOVIMIENTOS_ESPECIALES)
 
     agg: dict[int, dict] = {}
     for row in rows:
         agg[row["servicio_id"]] = {
             "dco": int(row["total_dco"] or 0),
             "egresos": int(row["total_egresos"] or 0),
+            "movimientos_especiales": _movimientos(row),
         }
 
     servicios_stats = []
     global_dco = 0
     global_egresos = 0
+    global_movimientos_especiales = 0
     global_camas = 0
 
     for svc in servicios:
-        data = agg.get(svc.id, {"dco": 0, "egresos": 0})
+        data = agg.get(svc.id, {"dco": 0, "egresos": 0, "movimientos_especiales": 0})
         camas_capacidad = svc.camas_censables * dias_en_rango
         dco = data["dco"]
         egresos = data["egresos"]
@@ -390,10 +404,12 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
             "dcd": dcd,
             "dias_estancia": estancia,
             "rotacion": rotacion,
+            "movimientos_especiales": data["movimientos_especiales"],
         })
 
         global_dco += dco
         global_egresos += egresos
+        global_movimientos_especiales += data["movimientos_especiales"]
         global_camas += svc.camas_censables
 
     global_capacidad = global_camas * dias_en_rango
@@ -415,6 +431,7 @@ def estadisticas(desde: date, hasta: date, db: Session) -> dict:
             "dcd": global_dcd,
             "dias_estancia": global_estancia,
             "rotacion": global_rotacion,
+            "movimientos_especiales": global_movimientos_especiales,
         },
     }
 

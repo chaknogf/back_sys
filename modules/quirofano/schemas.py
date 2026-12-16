@@ -185,6 +185,11 @@ class IntervencionQuirurgicaCreate(BaseModel):
     hora_finaliza_intervencion: time | None = None
     hora_finaliza_limpieza_prepara_quirofano: time | None = None
     observaciones: str | None = None
+    registrado_por: str | None = Field(
+        None,
+        max_length=150,
+        description="Persona que registra la información (se persiste como atribución en datos_extra).",
+    )
     datos_extra: dict | None = Field(
         None,
         description="Datos adicionales (JSONB): equipo quirúrgico (circulante, instrumentista, pediatra, médico de apoyo), etc.",
@@ -219,6 +224,11 @@ class IntervencionQuirurgicaUpdate(BaseModel):
     hora_finaliza_limpieza_prepara_quirofano: time | None = None
     observaciones: str | None = None
     activo: bool | None = None
+    registrado_por: str | None = Field(
+        None,
+        max_length=150,
+        description="Persona que registra la actualización (se persiste como atribución en datos_extra).",
+    )
     datos_extra: dict | None = None
 
 

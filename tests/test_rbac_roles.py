@@ -32,6 +32,7 @@ _ROLES = {
     "read_only": f"test_readonly_{int(time.time() * 1000000) % 1000000}",
     "editor": f"test_editor_{int(time.time() * 1000000) % 1000000}",
     "registro": f"test_registro_{int(time.time() * 1000000) % 1000000}",
+    "sop": f"test_sop_{int(time.time() * 1000000) % 1000000}",
 }
 
 
@@ -179,6 +180,15 @@ class TestEditorYRegular:
         headers = _headers(client, seeded_users["registro"])
         assert client.get("/users/", headers=headers).status_code == 403
 
+    def test_sop_solo_puede_escribir_en_quirofano(self, client, seeded_users):
+        headers = _headers(client, seeded_users["sop"])
+        # Escritura fuera de /quirofano/intervenciones: bloqueada por el guard
+        assert client.post("/citas/", headers=headers, json={}).status_code == 403
+        assert client.patch("/users/me", headers=headers, json={"nombre": "SOP"}).status_code == 403
+        # Dentro de /quirofano/intervenciones pasa el guard y valida el payload (422)
+        r = client.post("/quirofano/intervenciones/", headers=headers, json={})
+        assert r.status_code == 422, r.text
+
     def test_regular_equivale_a_editor(self, client, seeded_users, db_session):
         # Las cuentas históricas 'regular' conservan escritura.
         regular = db_session.query(UserModel).filter(
@@ -191,6 +201,7 @@ class TestNivelesRol:
     def test_jerarquia(self):
         assert role_level(Role.ADMIN.value) == 3
         assert role_level(Role.EDITOR.value) == role_level("regular") == 2
+        assert role_level(Role.SOP.value) == 2
         assert role_level(Role.READ_ONLY.value) == 1
         assert role_level(None) == 0
         assert role_level("inexistente") == 0
@@ -200,12 +211,20 @@ class TestNivelesRol:
                     "lab", "rx", "epi", "nutric", "odonto"):
             assert role_level(rol) == 2, rol
 
+    def test_sop_solo_puede_escribir_en_intervenciones_quirurgicas(self):
+        from core.security import es_ruta_escritura_sop
+
+        assert es_ruta_escritura_sop("/quirofano/intervenciones")
+        assert es_ruta_escritura_sop("/quirofano/intervenciones/123")
+        assert not es_ruta_escritura_sop("/pacientes/1")
+        assert not es_ruta_escritura_sop("/consultas/1")
+
     def test_patron_rol_acepta_legados_y_nuevos(self):
         from pydantic import ValidationError
 
         from modules.users.schemas import UserAdminUpdate
 
-        for rol in ("admin", "editor", "regular", "read_only", "registro", "odonto"):
+        for rol in ("admin", "editor", "regular", "read_only", "sop", "registro", "odonto"):
             assert UserAdminUpdate.model_validate({"role": rol}).role == rol
         with pytest.raises(ValidationError):
             UserAdminUpdate.model_validate({"role": "superusuario"})

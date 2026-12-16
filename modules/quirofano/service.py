@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy import func, desc, text, inspect as sa_inspect
 from fastapi import HTTPException, status
-from datetime import date
+from datetime import date, datetime, timezone
 
 from modules.especialidades.models import EspecialidadModel
 from modules.ciclos.models import CiclosConsulta
@@ -872,6 +872,54 @@ def resolver_intervenciones_ciclos(ciclos: list, db: Session) -> None:
             set_committed_value(ciclo, "quirofano", detalles[enlace["intervencion_id"]])
 
 
+_SIN_DATOS_EXTRA = object()
+
+
+def _normalizar_registrado_por(valor: str | None) -> str | None:
+    """Limpia el nombre de quien registra; vacío equivale a no informado."""
+    if valor is None:
+        return None
+    limpio = valor.strip()
+    return limpio or None
+
+
+def _resolver_datos_extra(
+    datos_extra_previos: dict | None,
+    datos_extra_nuevos: dict | None,
+    *,
+    registrado_por: str | None,
+    usuario_sistema: str | None,
+    accion: str,
+) -> dict | None:
+    """Fusiona `datos_extra` conservando claves previas y agrega la atribución.
+
+    - `registrado_por` queda como atribución vigente (la última persona que
+      registró/actualizó la información).
+    - `historial_registro` acumula entradas por creación y actualización con la
+      persona informada, el usuario del sistema y la fecha UTC.
+    """
+    base: dict = dict(datos_extra_previos) if isinstance(datos_extra_previos, dict) else {}
+    if isinstance(datos_extra_nuevos, dict):
+        base.update(datos_extra_nuevos)
+
+    nombre = _normalizar_registrado_por(registrado_por)
+    if nombre:
+        base["registrado_por"] = nombre
+
+    if nombre or usuario_sistema:
+        historial = base.get("historial_registro")
+        historial = list(historial) if isinstance(historial, list) else []
+        historial.append({
+            "accion": accion,
+            "registrado_por": nombre or base.get("registrado_por"),
+            "usuario": usuario_sistema,
+            "fecha": datetime.now(timezone.utc).isoformat(),
+        })
+        base["historial_registro"] = historial
+
+    return base or None
+
+
 def crear_intervencion(data: IntervencionQuirurgicaCreate, db: Session, created_by: str | None = None) -> dict:
     """Verifica paciente y referencias opcionales, y hereda expediente si no se envía."""
     # Validar paciente existe
@@ -927,7 +975,13 @@ def crear_intervencion(data: IntervencionQuirurgicaCreate, db: Session, created_
         hora_finaliza_intervencion=data.hora_finaliza_intervencion,
         hora_finaliza_limpieza_prepara_quirofano=data.hora_finaliza_limpieza_prepara_quirofano,
         observaciones=data.observaciones,
-        datos_extra=data.datos_extra,
+        datos_extra=_resolver_datos_extra(
+            None,
+            data.datos_extra,
+            registrado_por=data.registrado_por,
+            usuario_sistema=created_by,
+            accion="creacion",
+        ),
         activo=True,
     )
     db.add(reg)
@@ -947,6 +1001,8 @@ def actualizar_intervencion(intervencion_id: int, data: IntervencionQuirurgicaUp
         raise HTTPException(status_code=404, detail="Intervención no encontrada")
 
     campos = data.model_dump(exclude_unset=True)
+    registrado_por = campos.pop("registrado_por", None)
+    datos_extra_nuevos = campos.pop("datos_extra", _SIN_DATOS_EXTRA)
     if "especialidad_id" in campos:
         _validar_especialidad(db, campos["especialidad_id"])
     if "consulta_id" in campos:
@@ -957,6 +1013,13 @@ def actualizar_intervencion(intervencion_id: int, data: IntervencionQuirurgicaUp
             campos["area_cuerpo_intervenida"] = nombre
     for campo, valor in campos.items():
         setattr(reg, campo, valor)
+    reg.datos_extra = _resolver_datos_extra(
+        reg.datos_extra,
+        None if datos_extra_nuevos is _SIN_DATOS_EXTRA else datos_extra_nuevos,
+        registrado_por=registrado_por,
+        usuario_sistema=created_by,
+        accion="actualizacion",
+    )
     _avanzar_consulta_a_quirofano(db, campos.get("consulta_id"), usuario=created_by)
     db.commit()
     db.refresh(reg)

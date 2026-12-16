@@ -294,6 +294,42 @@ class TestIntervencionesQuirurgicas:
         assert data["observaciones"] == "después"
         assert data["hora_inicio_intervencion"] == "10:15:00"
 
+    def test_registrado_por_se_guarda_en_datos_extra_e_historial(self, client, auth_headers):
+        paciente = self._crear_paciente(client, auth_headers)
+        r = client.post(
+            "/quirofano/intervenciones/",
+            headers=auth_headers,
+            json={
+                "paciente_id": paciente["id"],
+                "fecha": date.today().isoformat(),
+                "registrado_por": "Ana Pérez",
+                "datos_extra": {"equipo": {"circulante": "Luis Gómez"}},
+            },
+        )
+        assert r.status_code == 201, r.text
+        data = r.json()
+        created_ids["intervenciones"].append(data["intervencion_id"])
+        iid = data["intervencion_id"]
+        extra = data["datos_extra"]
+        assert extra["registrado_por"] == "Ana Pérez"
+        assert extra["equipo"]["circulante"] == "Luis Gómez"
+        assert len(extra["historial_registro"]) == 1
+        assert extra["historial_registro"][0]["accion"] == "creacion"
+        assert extra["historial_registro"][0]["registrado_por"] == "Ana Pérez"
+        assert extra["historial_registro"][0]["usuario"]
+
+        r = client.put(
+            f"/quirofano/intervenciones/{iid}",
+            headers=auth_headers,
+            json={"observaciones": "actualizada", "registrado_por": "Carlos Ruiz"},
+        )
+        assert r.status_code == 200, r.text
+        extra = r.json()["datos_extra"]
+        assert extra["registrado_por"] == "Carlos Ruiz"
+        assert extra["equipo"]["circulante"] == "Luis Gómez"
+        assert [h["accion"] for h in extra["historial_registro"]] == ["creacion", "actualizacion"]
+        assert extra["historial_registro"][-1]["registrado_por"] == "Carlos Ruiz"
+
     def test_eliminar_intervencion(self, client, auth_headers):
         paciente = self._crear_paciente(client, auth_headers)
         r = client.post(

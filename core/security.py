@@ -61,12 +61,14 @@ class Role(str, Enum):
     """Roles de la aplicación. `regular` es el rol histórico de edición y
     equivale a `EDITOR` (compatibilidad con cuentas ya creadas); `read_only`
     es el rol de solo lectura pensado para integraciones externas (p. ej. un
-    CRM que consulta pacientes sin modificarlos)."""
+    CRM que consulta pacientes sin modificarlos). `sop` es el rol operativo
+    que solo registra intervenciones quirúrgicas desde el módulo de quirófano."""
 
     ADMIN = "admin"
     EDITOR = "editor"
     REGULAR = "regular"  # histórico: mismo nivel de escritura que EDITOR
     READ_ONLY = "read_only"
+    SOP = "sop"
 
 
 # Roles de dominio ya existentes en producción (registro, UISAU, etc.). Todos
@@ -90,9 +92,17 @@ ROLE_LEVELS: dict[str, int] = {
     Role.ADMIN.value: 3,
     Role.EDITOR.value: 2,
     Role.REGULAR.value: 2,
+    Role.SOP.value: 2,
     Role.READ_ONLY.value: 1,
     **{r: 2 for r in ROLES_ESCRITURA_LEGADOS},
 }
+
+# Prefijos de escritura permitidos para el rol operativo `sop`: únicamente el
+# registro/edición de intervenciones quirúrgicas. El resto de módulos queda
+# bloqueado a nivel de API (el guard de escritura devuelve 403).
+_SOP_WRITE_PREFIXES: tuple[str, ...] = (
+    "/quirofano/intervenciones",
+)
 
 
 def all_role_values() -> tuple[str, ...]:
@@ -123,6 +133,11 @@ def role_level(role: str | None) -> int:
 def es_ruta_exenta_de_escritura(ruta: str) -> bool:
     """True si la ruta está exenta del guard de escritura (lista documentada)."""
     return any(ruta == p or ruta.startswith(p + "/") for p in WRITE_PUBLIC_ROUTES)
+
+
+def es_ruta_escritura_sop(ruta: str) -> bool:
+    """True si la ruta está dentro del alcance de escritura del rol `sop`."""
+    return any(ruta == p or ruta.startswith(p + "/") for p in _SOP_WRITE_PREFIXES)
 
 
 def write_guard(
@@ -179,6 +194,11 @@ def write_guard(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Acceso denegado: su rol es de solo lectura",
+        )
+    if user.role == Role.SOP.value and not es_ruta_escritura_sop(ruta):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Acceso denegado: su rol solo permite registrar intervenciones quirúrgicas",
         )
 
 

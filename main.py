@@ -111,6 +111,7 @@ from modules.especialidades.router import router as especialidades_router
 from modules.quirofano.router import router as quirofano_router
 from modules.variables.router import router as variables_router
 from modules.insumos.router import router as insumos_router
+from modules.insumos.kardexa_router import router as kardexa_insumos_router
 from modules.archivo_cajas.router import router as archivo_cajas_router
 from modules.std_reportes.router import router as std_reportes_router
 
@@ -240,6 +241,8 @@ app.include_router(especialidades_router)
 app.include_router(quirofano_router)
 app.include_router(variables_router)
 app.include_router(insumos_router)
+# Contrato aislado para Kardexa (mismo dominio, prefijo propio). No reemplaza /insumos.
+app.include_router(kardexa_insumos_router)
 app.include_router(archivo_cajas_router)
 app.include_router(std_reportes_router)
 

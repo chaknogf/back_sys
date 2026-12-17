@@ -137,6 +137,7 @@ def buscar_consultas_activas(
     paciente_id: Optional[int] = None,
     expediente: Optional[str] = None,
     documento: Optional[str] = None,
+    q: Optional[str] = None,
     cui: Optional[int] = None,
     primer_nombre: Optional[str] = None,
     segundo_nombre: Optional[str] = None,
@@ -147,6 +148,8 @@ def buscar_consultas_activas(
     especialidad_id: Optional[int] = None,
     servicio: Optional[str] = None,
     fecha: Optional[date] = None,
+    fecha_desde: Optional[date] = None,
+    fecha_hasta: Optional[date] = None,
     ultimo_estado: Optional[str] = None,
     excluir_estados: Optional[str] = None,
     activo: bool = True,
@@ -181,8 +184,13 @@ def buscar_consultas_activas(
     if tipo_consulta is not None:
         query = query.filter(ConsultaModel.tipo_consulta == tipo_consulta)
 
-    if documento is not None:
-        query = query.filter(ConsultaModel.documento == documento)
+    if documento:
+        # Coincidencia parcial, igual que en /quirofano/intervenciones: el
+        # usuario filtra mientras escribe, no necesita el documento completo.
+        like_doc = f"%{quitar_tildes(documento.strip())}%"
+        query = query.filter(
+            func.lower(func.coalesce(ConsultaModel.documento, "")).like(like_doc)
+        )
 
     if especialidad:
         query = query.filter(ConsultaModel.especialidad == especialidad)
@@ -199,13 +207,39 @@ def buscar_consultas_activas(
             ConsultaModel.fecha_consulta.between(inicio, fin)
         )
 
+    if fecha_desde:
+        query = query.filter(
+            ConsultaModel.fecha_consulta >= datetime.combine(fecha_desde, time.min)
+        )
+    if fecha_hasta:
+        query = query.filter(
+            ConsultaModel.fecha_consulta <= datetime.combine(fecha_hasta, time.max)
+        )
+
     if expediente:
+        like_exp = f"%{quitar_tildes(expediente.strip())}%"
         query = query.filter(
             or_(
-                ConsultaModel.expediente == expediente,
-                PacienteModel.expediente == expediente
+                func.lower(func.coalesce(ConsultaModel.expediente, "")).like(like_exp),
+                func.lower(func.coalesce(PacienteModel.expediente, "")).like(like_exp),
             )
         )
+
+    if q:
+        # Misma semántica que /pacientes/buscar?q=: todas las palabras deben
+        # aparecer en el nombre, o el término completo en expediente/documento.
+        termino = quitar_tildes(q.strip())
+        condiciones_q = []
+        palabras = [quitar_tildes(p) for p in q.split() if p.strip()]
+        if palabras:
+            col_nombre = func.unaccent(func.lower(func.coalesce(PacienteModel.nombre_completo, "")))
+            condiciones_q.append(and_(*[col_nombre.like(f"%{p}%") for p in palabras]))
+        condiciones_q.extend([
+            func.lower(func.coalesce(ConsultaModel.expediente, "")).like(f"%{termino}%"),
+            func.lower(func.coalesce(PacienteModel.expediente, "")).like(f"%{termino}%"),
+            func.lower(func.coalesce(ConsultaModel.documento, "")).like(f"%{termino}%"),
+        ])
+        query = query.filter(or_(*condiciones_q))
 
     if cui is not None:
         query = query.filter(PacienteModel.cui == cui)
